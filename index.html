@@ -280,4 +280,378 @@
 
     .clear-btn {
       background: transparent;
-      border:
+      border: none;
+      color: var(--danger);
+      font-size: 0.8rem;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+
+    .playlist {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      max-height: 40dvh;
+    }
+
+    .playlist li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .playlist li.active {
+      background: var(--active-row);
+      border-color: var(--accent);
+    }
+
+    .item-name {
+      font-size: 0.9rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+
+    .item-size {
+      font-size: 0.75rem;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .empty-msg {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+      padding: 28px 12px;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Studio WAV Player</h1>
+      <div class="header-actions">
+        <label class="file-btn folder-btn" for="folderInput">📁 フォルダ</label>
+        <input id="folderInput" type="file" webkitdirectory directory multiple />
+        <label class="file-btn" for="fileInput">＋ WAV</label>
+        <input id="fileInput" type="file" multiple />
+      </div>
+    </header>
+
+    <section class="player-card">
+      <div class="track-info">
+        <p class="track-title" id="trackTitle">WAVファイルを選択してください</p>
+        <p class="track-meta" id="trackMeta">フォルダ一括・複数選択・連続再生・ループ対応</p>
+      </div>
+
+      <div class="seek-area">
+        <input id="seekBar" type="range" min="0" max="1000" value="0" step="1" disabled />
+        <div class="time-row">
+          <span id="currentTime">0:00</span>
+          <span id="duration">0:00</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="ctrl-btn" id="loopBtn" title="ループ切替">🔁 OFF</button>
+        <button class="ctrl-btn" id="prevBtn" title="前の曲 / 頭出し">⏮</button>
+        <button class="play-btn" id="playPauseBtn" title="再生 / 一時停止">▶</button>
+        <button class="ctrl-btn" id="nextBtn" title="次の曲">⏭</button>
+        <button class="ctrl-btn" id="skipFwdBtn" title="10秒進む">+10s</button>
+      </div>
+
+      <div class="sub-controls">
+        <span style="font-size: 0.78rem; color: var(--muted);">再生速度</span>
+        <div class="speed-group" id="speedGroup">
+          <button class="chip-btn" data-rate="0.75">0.75x</button>
+          <button class="chip-btn active" data-rate="1">1.0x</button>
+          <button class="chip-btn" data-rate="1.25">1.25x</button>
+          <button class="chip-btn" data-rate="1.5">1.5x</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="playlist-card">
+      <div class="playlist-header">
+        <span id="listCount">プレイリスト (0曲)</span>
+        <button class="clear-btn" id="clearBtn">すべてクリア</button>
+      </div>
+      <ul class="playlist" id="playlist">
+        <li class="empty-msg" id="emptyMsg">
+          右上の「📁 フォルダ」または「＋ WAV」から<br />端末内の WAV ファイルを選んでください
+        </li>
+      </ul>
+    </section>
+  </div>
+
+  <audio id="audio" preload="metadata" playsinline></audio>
+
+  <script>
+    const fileInput = document.getElementById("fileInput");
+    const folderInput = document.getElementById("folderInput");
+    const audio = document.getElementById("audio");
+    const trackTitle = document.getElementById("trackTitle");
+    const trackMeta = document.getElementById("trackMeta");
+    const seekBar = document.getElementById("seekBar");
+    const currentTimeEl = document.getElementById("currentTime");
+    const durationEl = document.getElementById("duration");
+    const playPauseBtn = document.getElementById("playPauseBtn");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const skipFwdBtn = document.getElementById("skipFwdBtn");
+    const loopBtn = document.getElementById("loopBtn");
+    const playlistEl = document.getElementById("playlist");
+    const listCountEl = document.getElementById("listCount");
+    const clearBtn = document.getElementById("clearBtn");
+    const speedGroup = document.getElementById("speedGroup");
+
+    let tracks = [];
+    let currentIndex = -1;
+    let isSeeking = false;
+    // loopMode: 0 = OFF, 1 = 1曲ループ, 2 = 全曲ループ
+    let loopMode = 0;
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return "0:00";
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function updateLoopButton() {
+      if (loopMode === 0) {
+        loopBtn.textContent = "🔁 OFF";
+        loopBtn.classList.remove("active");
+        audio.loop = false;
+      } else if (loopMode === 1) {
+        loopBtn.textContent = "🔂 1曲";
+        loopBtn.classList.add("active");
+        audio.loop = true;
+      } else {
+        loopBtn.textContent = "🔁 全曲";
+        loopBtn.classList.add("active");
+        audio.loop = false;
+      }
+    }
+
+    function renderPlaylist() {
+      listCountEl.textContent = `プレイリスト (${tracks.length}曲)`;
+      playlistEl.innerHTML = "";
+
+      if (tracks.length === 0) {
+        const li = document.createElement("li");
+        li.className = "empty-msg";
+        li.innerHTML = "右上の「📁 フォルダ」または「＋ WAV」から<br />端末内の WAV ファイルを選んでください";
+        playlistEl.appendChild(li);
+        return;
+      }
+
+      tracks.forEach((track, idx) => {
+        const li = document.createElement("li");
+        if (idx === currentIndex) li.classList.add("active");
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "item-name";
+        nameSpan.textContent = `${idx + 1}. ${track.name}`;
+
+        const sizeSpan = document.createElement("span");
+        sizeSpan.className = "item-size";
+        sizeSpan.textContent = formatSize(track.size);
+
+        li.appendChild(nameSpan);
+        li.appendChild(sizeSpan);
+        li.addEventListener("click", () => loadTrack(idx, true));
+        playlistEl.appendChild(li);
+      });
+    }
+
+    function loadTrack(index, autoPlay = false) {
+      if (index < 0 || index >= tracks.length) return;
+      currentIndex = index;
+      const track = tracks[currentIndex];
+
+      audio.src = track.url;
+      trackTitle.textContent = track.name;
+      trackMeta.textContent = `${currentIndex + 1} / ${tracks.length} ・ ${formatSize(track.size)}`;
+      seekBar.disabled = false;
+      seekBar.value = 0;
+      currentTimeEl.textContent = "0:00";
+      durationEl.textContent = "0:00";
+      renderPlaylist();
+
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.name,
+          artist: "Studio WAV Player"
+        });
+      }
+
+      if (autoPlay) {
+        audio.play().catch(() => {});
+      }
+    }
+
+    function addFilesToPlaylist(rawFiles, filterWavOnly = false) {
+      let files = Array.from(rawFiles || []);
+      if (filterWavOnly) {
+        files = files.filter((f) => f.name.toLowerCase().endsWith(".wav"));
+      }
+      if (files.length === 0) return;
+
+      files.sort((a, b) => a.name.localeCompare(b.name, "ja"));
+
+      const wasEmpty = tracks.length === 0;
+      files.forEach((file) => {
+        tracks.push({
+          name: file.name,
+          size: file.size,
+          url: URL.createObjectURL(file)
+        });
+      });
+
+      renderPlaylist();
+      if (wasEmpty) {
+        loadTrack(0, true);
+      } else if (currentIndex >= 0 && tracks[currentIndex]) {
+        trackMeta.textContent = `${currentIndex + 1} / ${tracks.length} ・ ${formatSize(tracks[currentIndex].size)}`;
+      }
+    }
+
+    fileInput.addEventListener("change", (e) => {
+      addFilesToPlaylist(e.target.files, false);
+      fileInput.value = "";
+    });
+
+    if (folderInput) {
+      folderInput.addEventListener("change", (e) => {
+        addFilesToPlaylist(e.target.files, true);
+        folderInput.value = "";
+      });
+    }
+
+    playPauseBtn.addEventListener("click", () => {
+      if (tracks.length === 0) {
+        fileInput.click();
+        return;
+      }
+      if (audio.paused) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+    });
+
+    audio.addEventListener("play", () => {
+      playPauseBtn.textContent = "⏸";
+    });
+
+    audio.addEventListener("pause", () => {
+      playPauseBtn.textContent = "▶";
+    });
+
+    audio.addEventListener("loadedmetadata", () => {
+      durationEl.textContent = formatTime(audio.duration);
+    });
+
+    audio.addEventListener("timeupdate", () => {
+      if (isSeeking || !isFinite(audio.duration) || audio.duration <= 0) return;
+      seekBar.value = Math.round((audio.currentTime / audio.duration) * 1000);
+      currentTimeEl.textContent = formatTime(audio.currentTime);
+    });
+
+    seekBar.addEventListener("input", () => {
+      isSeeking = true;
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        const target = (Number(seekBar.value) / 1000) * audio.duration;
+        currentTimeEl.textContent = formatTime(target);
+      }
+    });
+
+    seekBar.addEventListener("change", () => {
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = (Number(seekBar.value) / 1000) * audio.duration;
+      }
+      isSeeking = false;
+    });
+
+    prevBtn.addEventListener("click", () => {
+      if (tracks.length === 0) return;
+      if (audio.currentTime > 3) {
+        audio.currentTime = 0;
+        return;
+      }
+      const prev = currentIndex > 0 ? currentIndex - 1 : tracks.length - 1;
+      loadTrack(prev, !audio.paused);
+    });
+
+    nextBtn.addEventListener("click", () => {
+      if (tracks.length === 0) return;
+      const next = (currentIndex + 1) % tracks.length;
+      loadTrack(next, !audio.paused);
+    });
+
+    skipFwdBtn.addEventListener("click", () => {
+      if (!isFinite(audio.duration)) return;
+      audio.currentTime = Math.min(audio.duration, audio.currentTime + 10);
+    });
+
+    loopBtn.addEventListener("click", () => {
+      loopMode = (loopMode + 1) % 3;
+      updateLoopButton();
+    });
+
+    audio.addEventListener("ended", () => {
+      if (loopMode === 1) return;
+      if (currentIndex + 1 < tracks.length) {
+        loadTrack(currentIndex + 1, true);
+      } else if (loopMode === 2 && tracks.length > 0) {
+        loadTrack(0, true);
+      } else {
+        playPauseBtn.textContent = "▶";
+      }
+    });
+
+    speedGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip-btn");
+      if (!btn) return;
+      const rate = Number(btn.dataset.rate);
+      audio.playbackRate = rate;
+      speedGroup.querySelectorAll(".chip-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+    });
+
+    clearBtn.addEventListener("click", () => {
+      audio.pause();
+      audio.removeAttribute("src");
+      tracks.forEach((t) => URL.revokeObjectURL(t.url));
+      tracks = [];
+      currentIndex = -1;
+      trackTitle.textContent = "WAVファイルを選択してください";
+      trackMeta.textContent = "フォルダ一括・複数選択・連続再生・ループ対応";
+      seekBar.value = 0;
+      seekBar.disabled = true;
+      currentTimeEl.textContent = "0:00";
+      durationEl.textContent = "0:00";
+      playPauseBtn.textContent = "▶";
+      renderPlaylist();
+    });
+  </script>
+</body>
+</html>
