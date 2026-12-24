@@ -328,6 +328,8 @@
       <h1>Studio WAV Player</h1>
       <label class="file-btn" for="fileInput">＋ WAVを追加</label>
      <input id="fileInput" type="file" accept=".wav,application/octet-stream" multiple />
+   <label class="file-btn" for="folderInput" style="background: #273549; color: #f8fafc; border: 1px solid rgba(148,163,184,0.3);">📁 フォルダ</label>
+      <input id="folderInput" type="file" webkitdirectory directory multiple /> 
     </header>
 
     <section class="player-card">
@@ -553,7 +555,28 @@
       }
       isSeeking = false;
     });
+const folderInput = document.getElementById("folderInput");
+    folderInput.addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []).filter(f => f.name.toLowerCase().endsWith(".wav"));
+      if (files.length === 0) return;
 
+      const wasEmpty = tracks.length === 0;
+      files.forEach((file) => {
+        tracks.push({
+          name: file.name,
+          size: file.size,
+          url: URL.createObjectURL(file)
+        
+      });
+
+      renderPlaylist();
+      if (wasEmpty) {
+        loadTrack(0, true);
+      } else {
+        trackMeta.textContent = `${currentIndex + 1} / ${tracks.length} ・ ${formatSize(tracks[currentIndex].size)}`;
+      }
+      folderInput.value = "";
+    });
     prevBtn.addEventListener("click", () => {
       if (tracks.length === 0) return;
       if (audio.currentTime > 3) {
